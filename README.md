@@ -87,6 +87,35 @@ Either signal alone does nothing:
 - **Tested setup:** xrdp with an X11 desktop (XFCE on Ubuntu 24.04) and a Mac
   RDP client. It won't work on Wayland.
 
+## Copying and pasting in the terminal
+
+With **Copy on select** off, highlighting text in Claude Code no longer copies
+it. To copy on purpose (tested in XFCE Terminal):
+
+1. Hold `Shift` while you drag over the text. This makes the terminal window
+   select the text itself, instead of the app inside it handling the mouse.
+2. Press `Ctrl+Shift+C` to copy it.
+
+- **Paste into the terminal:** `Ctrl+Shift+V`.
+- **Claude Code shortcut:** `/copy` copies Claude's last response.
+- **Copy to the Mac:** text copied in the VM also lands on the Mac clipboard,
+  so `Cmd+V` on the Mac pastes it.
+
+**Afterwards, Wispr Flow stops working until you recover it.** Copying inside
+the VM stops the Mac clipboard from syncing (see Limitations). Press `Cmd+C`
+on any text on the Mac, or reconnect, to get dictation working again.
+
+## To do
+
+- [ ] **Make copying and pasting in the terminal take fewer keypresses.** The
+  current routine (Shift-drag, `Ctrl+Shift+C`, then `Cmd+C` on the Mac to get
+  dictation back) is too many buttons. Ideas to explore:
+  - fix the clipboard sync stall, so copying inside the VM doesn't break
+    Wispr Flow;
+  - have the watcher recover the Mac clipboard sync by itself after a copy
+    made inside the VM;
+  - a simpler copy shortcut, or making copy on select safe to turn back on.
+
 ## Requirements
 
 - An xrdp session on X11
