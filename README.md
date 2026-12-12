@@ -46,9 +46,16 @@ Either signal alone does nothing:
 
 - **Clipboard: polled, not event-driven.** xrdp swaps new Mac text in without
   emitting a clipboard-owner-change event, so the watcher reads the clipboard
-  text every 300 ms while xrdp owns it, and compares it with the last text seen.
-  After a `v` it also checks a few extra times over 2 seconds, in case the text
-  lands slightly after the key.
+  text every 100 ms while xrdp owns it, and compares it with the last text seen.
+  It also checks as soon as a `v` arrives, and a few more times over the next
+  2 seconds, in case the text lands slightly after the key.
+- **Fast checks matter.** Wispr Flow puts your previous clipboard back within
+  about a second of pasting. At the original 300 ms interval, a dictation could
+  come and go between two checks and be missed.
+- **One round trip per check.** The watcher asks for `UTF8_STRING` directly.
+  xrdp doesn't offer the format GTK's `request_text` tries first, so that would
+  cost an extra round trip to the Mac. A request that never gets an answer is
+  dropped after 2 seconds, so polling can't get stuck.
 - **Keys: `xinput test-xi2 --root`.** This reports raw key events from every
   window, whichever has focus. The watcher tracks held modifier keys from those
   events to tell a bare `v` from a shortcut.
@@ -62,6 +69,14 @@ Either signal alone does nothing:
   text, so a `v` typed just afterwards won't paste the old clipboard.
 
 ## Limitations
+
+- **Copying inside the VM stops the Mac clipboard from syncing.** After any
+  app inside the VM puts something on the clipboard, the Mac RDP client stops
+  sending Mac clipboard changes, including Wispr Flow's. The watcher then has
+  nothing to type. To recover, press `Cmd+C` on any text on the Mac, or
+  disconnect and reconnect the RDP window.
+  - **Claude Code users:** turn off **Copy on select** in `/config`. Otherwise
+    every highlight copies to the VM clipboard and triggers this.
 
 - **Text is typed, not pasted.** Long dictations take a moment (about 250
   characters per second).
@@ -100,7 +115,9 @@ when the watcher starts, each time the Mac clipboard text changes (character
 count only, never the text), and each paste it types.
 
 - **Nothing in the log when you paste:** check that the watcher is running
-  (`pgrep -af rdp-wispr-flow-auto-paste`).
+  (`pgrep -af rdp-wispr-flow-auto-paste`). If it is, something inside the VM
+  probably owns the clipboard (see Limitations). Press `Cmd+C` on the Mac, or
+  reconnect.
 - **"xinput exited, restarting" repeating:** another `xinput test-xi2 --root`
   is holding the key listener. Find it with `pgrep -af "xinput test-xi2"` and stop it.
 - **"xdotool is not installed":** install it with `sudo apt install xdotool`.

@@ -81,7 +81,9 @@ def xtest_device_ids():
 # --- state shared with the GTK main loop --------------------------------------
 # xrdp swaps new Mac clipboard text in without a "clipboard changed" signal,
 # so the clipboard text is polled and compared instead.
-POLL_MS = 300
+POLL_MS = 100            # Wispr Flow restores the old clipboard within about a
+                         # second of pasting, so checks must be frequent
+FETCH_TIMEOUT = 2.0      # give up on a clipboard request that never answers
 QUIET_AFTER_PASTE = 3.0   # ignore clipboard changes this long after typing
                           # (Wispr Flow puts the old clipboard back afterwards)
 
@@ -91,6 +93,7 @@ changed_at = None     # monotonic time the remote clipboard text last changed
 last_v = None         # monotonic time of the last bare "v"
 last_paste = 0.0
 fetching = False
+fetch_started = 0.0
 pending = False
 remote_owner = None   # cached window id of xrdp's clipboard window
 
@@ -106,15 +109,30 @@ def is_remote():
     return False
 
 
+UTF8_STRING = Gdk.Atom.intern("UTF8_STRING", False)
+
+
 def poll():
-    global fetching
+    global fetching, fetch_started
+    if fetching and time.monotonic() - fetch_started > FETCH_TIMEOUT:
+        fetching = False          # request lost; don't stay stuck on it
     if not fetching and is_remote():
         fetching = True
-        Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).request_text(on_polled)
+        fetch_started = time.monotonic()
+        # Ask for UTF8_STRING directly: xrdp doesn't offer the format GTK's
+        # request_text tries first, which would cost an extra round trip.
+        Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).request_contents(
+            UTF8_STRING, on_contents)
     return True
 
 
-def on_polled(_clip, text):
+def on_contents(_clip, data):
+    raw = data.get_data() if data is not None else None
+    text = raw.decode("utf-8", "replace") if raw else None
+    on_polled(text)
+
+
+def on_polled(text):
     global fetching, cur_text, initialized, changed_at
     fetching = False
     if text is not None and text != cur_text:
@@ -157,6 +175,7 @@ def on_bare_v():
     global last_v
     last_v = time.monotonic()
     evaluate()
+    poll()
     for ms in (150, 400, 800, 1400, 2000):   # catch text that lands just after
         GLib.timeout_add(ms, lambda: (poll(), False)[1])
     return False

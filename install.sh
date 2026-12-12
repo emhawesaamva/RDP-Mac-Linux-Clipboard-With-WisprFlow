@@ -20,7 +20,7 @@ Hidden=false
 EOF
 echo "Auto-start entry written: $AUTOSTART"
 
-if pgrep -f "rdp-wispr-flow-auto-paste.py" >/dev/null; then
+if pgrep -f "^/usr/bin/python3 $SCRIPT\$" >/dev/null; then
     echo "Already running."
 else
     setsid nohup /usr/bin/python3 "$SCRIPT" >/dev/null 2>&1 </dev/null &
