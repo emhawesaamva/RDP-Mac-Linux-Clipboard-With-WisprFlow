@@ -139,9 +139,6 @@ On the Mac:
 This adds a login auto-start entry
 (`~/.config/autostart/rdp-mac-linux-clipboard.desktop`) that runs the watcher
 from this folder, then starts the watcher, replacing any copy already running.
-To stop it starting at login, delete that file, or untick
-**RDP Mac-Linux Clipboard** under XFCE's *Session and Startup → Application
-Autostart*.
 
 **2. On the Mac**, copy the `mac` folder over and run its installer with the
 address you use for `ssh`:
@@ -153,9 +150,8 @@ scp -r <vm>:<path to this folder>/mac ~/rdp-mac-clipboard-setup
 
 The installer checks that it can reach the watcher, copies the helper to
 `~/Library/Application Support/RDPMacClipboard`, and starts it as a login agent
-(`~/Library/LaunchAgents/local.rdp-mac-clipboard.plist`). To remove it, run
-`install.sh --uninstall`. After changing the files in `mac/`, run the installer
-again to update the copy.
+(`~/Library/LaunchAgents/local.rdp-mac-clipboard.plist`). After changing the
+files in `mac/`, run the installer again to update the copy.
 
 If macOS asks whether `osascript` may read the clipboard, allow it: that's the
 helper.
@@ -164,6 +160,31 @@ helper.
 settings, under devices). The tool doesn't need it, and with it off, nothing
 copied in the VM can disturb the Mac clipboard. Leave it on only if you want
 the dictation fallback for when the Mac helper isn't connected.
+
+## Uninstall
+
+**On the Mac:**
+
+```sh
+~/rdp-mac-clipboard-setup/install.sh --uninstall
+```
+
+This stops the helper, removes its login agent and its copy in
+`~/Library/Application Support/RDPMacClipboard`. Its log,
+`~/Library/Logs/rdp-mac-clipboard.log`, is kept. Delete it and the
+`~/rdp-mac-clipboard-setup` folder by hand if you like.
+
+**On the VM**, in this folder:
+
+```sh
+./install.sh --uninstall
+```
+
+This stops the watcher, removes its login auto-start entry and its socket. Its
+log, `~/.local/state/rdp-mac-linux-clipboard.log`, is kept.
+
+**In Windows App**, turn clipboard sharing for this PC back on if you want the
+RDP app to share the clipboard again.
 
 ## Troubleshooting
 
