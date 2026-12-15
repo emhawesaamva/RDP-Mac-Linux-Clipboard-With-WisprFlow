@@ -174,6 +174,14 @@ This stops the helper, removes its login agent and its copy in
 `~/Library/Logs/rdp-mac-clipboard.log`, is kept. Delete it and the
 `~/rdp-mac-clipboard-setup` folder by hand if you like.
 
+If the `~/rdp-mac-clipboard-setup` folder is gone, uninstall by hand:
+
+```sh
+launchctl bootout "gui/$(id -u)/local.rdp-mac-clipboard"
+rm ~/Library/LaunchAgents/local.rdp-mac-clipboard.plist
+rm -r ~/Library/Application\ Support/RDPMacClipboard
+```
+
 **On the VM**, in this folder:
 
 ```sh
