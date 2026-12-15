@@ -76,8 +76,15 @@ Anything else does nothing:
 - **Copying inside the VM breaks dictation until you recover it.** After any
   app inside the VM puts something on the clipboard, the Mac RDP client stops
   sending Mac clipboard changes to the VM, including Wispr Flow's. Dictating
-  then leaves a stray `v`. To recover, press `Cmd+C` on any text on the Mac.
-  If that doesn't help, disconnect and reconnect the RDP window.
+  then leaves a stray `v`. To recover, try these in order:
+  1. Press `Cmd+C` on any text in a Mac app, then click back into the RDP
+     window.
+  2. Quit the Mac RDP app completely (`Cmd+Q` in Windows App), reopen it and
+     connect again. Your session on the VM keeps running.
+
+  Disconnecting and reconnecting the RDP window is not always enough: the
+  Mac RDP app's clipboard link can get stuck so that it stops answering at
+  all, and only restarting the app clears it.
   - **Claude Code users:** turn off **Copy on select** in `/config`. Otherwise
     every highlight copies to the VM clipboard and triggers this.
 - **Text is typed, not pasted.** It starts about half a second after the
@@ -125,9 +132,9 @@ text itself).
 - **Dictating leaves a stray `v` and nothing in the log:** check that the
   watcher is running (`pgrep -af rdp-wispr-flow-auto-paste`). If it is,
   something inside the VM probably owns the clipboard (see Limitations). Press
-  `Cmd+C` on any text on the Mac. If that doesn't help, the Mac RDP client's
-  clipboard link may have stopped answering: disconnect and reconnect the RDP
-  window.
+  `Cmd+C` on any text in a Mac app. If that doesn't help, the Mac RDP app's
+  clipboard link has probably stopped answering: quit the app completely
+  (`Cmd+Q`), reopen it and reconnect.
 - **"xinput exited, restarting" repeating:** another `xinput test-xi2 --root`
   is holding the key listener. Find it with `pgrep -af "xinput test-xi2"` and stop it.
 - **"xdotool is not installed":** install it with `sudo apt install xdotool`.
