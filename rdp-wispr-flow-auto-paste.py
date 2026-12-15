@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
-"""RDP Wispr Flow Auto Paste: make Wispr Flow and Cmd+V work in an xrdp session.
+"""RDP Wispr Flow Auto Paste: make Wispr Flow dictation work in an xrdp session.
 
-The Mac RDP client drops the Cmd key, so a paste from the Mac arrives in the VM
-as a bare "v" keypress. This watcher looks for that fingerprint:
+Wispr Flow pastes by putting the dictation on the Mac clipboard and pressing
+Cmd+V. The Mac RDP client drops the Cmd key, so the VM gets a bare "v", and
+then Wispr Flow puts the old clipboard back. This watcher looks for that:
 
-    the clipboard is taken over by xrdp (new text from the Mac)
-    AND a bare "v" (no Ctrl/Alt/Super) arrives within WINDOW seconds of it
+    a bare "v" (no Ctrl/Alt/Super) arrives
+    AND the Mac clipboard changes within 2 seconds after it
 
-When both happen, it erases the stray "v" with BackSpace and types the
-clipboard text into the focused window with xdotool.
+When both happen, it erases the stray "v" with BackSpace and types the text
+that was on the clipboard when the "v" arrived, with xdotool.
 
-Copies made inside the VM are ignored (their owner is not xrdp's window), and
-so is a Mac copy with no paste after it. Keys typed by xdotool itself come
+The clipboard is only checked after a bare "v". Copies made inside the VM are
+ignored (their owner is not xrdp's window). Keys typed by xdotool itself come
 from the XTEST device and are ignored too.
 
 Log: ~/.local/state/rdp-wispr-flow-auto-paste.log
@@ -30,8 +31,6 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
-WINDOW = 2.0          # seconds allowed between the clipboard change and the "v"
-SETTLE = 0.15         # wait before acting, so the text and the "v" have landed
 KEY_V = 55
 MOD_KEYS = {37, 105, 64, 108, 133, 134}   # Ctrl L/R, Alt L/R, Super L/R
 XTEST_KEYBOARD_NAME = "XTEST"
@@ -78,24 +77,20 @@ def xtest_device_ids():
             for m in [re.search(r"id=(\d+)", line)] if m}
 
 
-# --- state shared with the GTK main loop --------------------------------------
-# xrdp swaps new Mac clipboard text in without a "clipboard changed" signal,
-# so the clipboard text is polled and compared instead.
-POLL_MS = 100            # Wispr Flow restores the old clipboard within about a
-                         # second of pasting, so checks must be frequent
-FETCH_TIMEOUT = 2.0      # give up on a clipboard request that never answers
-QUIET_AFTER_PASTE = 3.0   # ignore clipboard changes this long after typing
-                          # (Wispr Flow puts the old clipboard back afterwards)
+# --- clipboard: checked only after a bare "v" ---------------------------------
+# Wispr Flow's paste has a signature: it puts the dictation on the Mac
+# clipboard, sends Cmd+V (a bare "v" here), then puts the old clipboard back
+# about half a second later. So after each bare "v" the watcher fetches the
+# clipboard text, then fetches it again a few times over the next 2 seconds.
+# If it changes, the first text was a dictation. Nothing is fetched between
+# "v"s: every fetch is a round trip to the Mac, and fetching 10 times a second
+# seemed to overload the Mac RDP client.
+RECHECK_MS = (300, 500, 700, 1000, 1400, 2000)   # after the "v"
+FETCH_TIMEOUT = 2.0       # give up on a clipboard request that never answers
 
-cur_text = None       # last clipboard text seen
-initialized = False
-changed_at = None     # monotonic time the remote clipboard text last changed
-last_v = None         # monotonic time of the last bare "v"
-last_paste = 0.0
-fetching = False
-fetch_started = 0.0
-pending = False
-remote_owner = None   # cached window id of xrdp's clipboard window
+UTF8_STRING = Gdk.Atom.intern("UTF8_STRING", False)
+remote_owner = None       # cached window id of xrdp's clipboard window
+v_seq = 0                 # counts bare "v" presses; only the latest is followed
 
 
 def is_remote():
@@ -109,75 +104,60 @@ def is_remote():
     return False
 
 
-UTF8_STRING = Gdk.Atom.intern("UTF8_STRING", False)
+class Paste:
+    """Follows one bare "v": its first clipboard text, then the rechecks."""
 
+    def __init__(self, seq):
+        self.seq = seq
+        self.first = None         # clipboard text when the "v" arrived
+        self.done = False
+        self.waiting_since = None
 
-def poll():
-    global fetching, fetch_started
-    if fetching and time.monotonic() - fetch_started > FETCH_TIMEOUT:
-        fetching = False          # request lost; don't stay stuck on it
-    if not fetching and is_remote():
-        fetching = True
-        fetch_started = time.monotonic()
+    def fetch(self):
+        if self.done or self.seq != v_seq or not is_remote():
+            self.done = True      # superseded, or the VM owns the clipboard
+            return False
+        if self.waiting_since and time.monotonic() - self.waiting_since < FETCH_TIMEOUT:
+            return False          # the previous request hasn't answered yet
+        self.waiting_since = time.monotonic()
         # Ask for UTF8_STRING directly: xrdp doesn't offer the format GTK's
         # request_text tries first, which would cost an extra round trip.
         Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).request_contents(
-            UTF8_STRING, on_contents)
-    return True
+            UTF8_STRING, self.on_text)
+        return False
+
+    def on_text(self, _clip, data):
+        self.waiting_since = None
+        if self.done:
+            return
+        raw = data.get_data() if data is not None else None
+        text = raw.decode("utf-8", "replace") if raw else None
+        if text is None:
+            return
+        if self.first is None:
+            self.first = text
+        elif text != self.first:
+            self.done = True      # Wispr Flow put the old clipboard back
+            type_text(self.first)
 
 
-def on_contents(_clip, data):
-    raw = data.get_data() if data is not None else None
-    text = raw.decode("utf-8", "replace") if raw else None
-    on_polled(text)
-
-
-def on_polled(text):
-    global fetching, cur_text, initialized, changed_at
-    fetching = False
-    if text is not None and text != cur_text:
-        now = time.monotonic()
-        if initialized and now - last_paste > QUIET_AFTER_PASTE:
-            changed_at = now
-            log.info("remote clipboard text changed (%d chars)", len(text))
-        cur_text = text
-        initialized = True
-    evaluate()
-
-
-def evaluate():
-    global pending, changed_at, last_v, last_paste
-    if pending or changed_at is None or last_v is None:
-        return
-    if abs(changed_at - last_v) > WINDOW:
-        return
-    pending = True
-    changed_at = last_v = None
-    text = cur_text
+def type_text(text):
     try:
-        if text:
-            subprocess.run(["xdotool", "key", "--clearmodifiers", "BackSpace"])
-            subprocess.run(["xdotool", "type", "--clearmodifiers", "--delay",
-                            "4", "--", text])
-            log.info("typed %d chars", len(text))
+        subprocess.run(["xdotool", "key", "--clearmodifiers", "BackSpace"])
+        subprocess.run(["xdotool", "type", "--clearmodifiers", "--delay",
+                        "4", "--", text])
+        log.info("typed %d chars", len(text))
     except FileNotFoundError:
         log.error("xdotool is not installed")
-    finally:
-        last_paste = time.monotonic()
-        pending = False
-
-
-def on_owner_change(_clip, _event):
-    poll()
 
 
 def on_bare_v():
-    global last_v
-    last_v = time.monotonic()
-    evaluate()
-    poll()
-    for ms in (150, 400, 800, 1400, 2000):   # catch text that lands just after
-        GLib.timeout_add(ms, lambda: (poll(), False)[1])
+    global v_seq
+    v_seq += 1
+    paste = Paste(v_seq)
+    paste.fetch()
+    for ms in RECHECK_MS:
+        GLib.timeout_add(ms, paste.fetch)
     return False
 
 
@@ -236,10 +216,6 @@ def read_keys():
 
 def main():
     log.info("RDP Wispr Flow Auto Paste started on %s", os.environ.get("DISPLAY"))
-    clip = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
-    clip.connect("owner-change", on_owner_change)
-    poll()
-    GLib.timeout_add(POLL_MS, poll)
     threading.Thread(target=watch_keys, daemon=True).start()
     Gtk.main()
 

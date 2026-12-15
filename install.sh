@@ -13,7 +13,7 @@ cat > "$AUTOSTART" <<EOF
 [Desktop Entry]
 Type=Application
 Name=RDP Wispr Flow Auto Paste
-Comment=Types Mac clipboard text when Wispr Flow or Cmd+V pastes into this RDP session
+Comment=Types Wispr Flow dictation into this RDP session
 Exec=/usr/bin/python3 "$SCRIPT"
 X-GNOME-Autostart-enabled=true
 Hidden=false
